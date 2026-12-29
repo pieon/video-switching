@@ -88,6 +88,8 @@ interface WebGazerContextType {
   flushGaze: () => void;
   /** Tag subsequent samples with the video on screen ('' / null when none). */
   setGazeVideoId: (videoId: string | null) => void;
+  /** Tag subsequent samples with this phase instead of the page's (null = page's). */
+  setGazePhase: (phase: GazePhase | null) => void;
 }
 
 const WebGazerContext = createContext<WebGazerContextType | undefined>(undefined);
@@ -101,6 +103,7 @@ export function WebGazerProvider({ children }: { children: ReactNode }) {
   // registered once and must always see the current values.
   const loggingRef = useRef(false);
   const videoIdRef = useRef<string | null>(null);
+  const phaseOverrideRef = useRef<GazePhase | null>(null);
   const pathnameRef = useRef(router.pathname);
   pathnameRef.current = router.pathname;
   const { logSample, saveAndClearSamples } = useGazeLogger({
@@ -143,7 +146,7 @@ export function WebGazerProvider({ children }: { children: ReactNode }) {
           }
           const gazeData: GazeData = { x: data.x, y: data.y, timestamp };
           if (loggingRef.current) {
-            const phase = phaseForPath(pathnameRef.current);
+            const phase = phaseOverrideRef.current ?? phaseForPath(pathnameRef.current);
             if (phase) logSampleRef.current(gazeData, videoIdRef.current ?? '', phase);
           }
           listenerRef.current?.(gazeData);
@@ -309,6 +312,10 @@ export function WebGazerProvider({ children }: { children: ReactNode }) {
     videoIdRef.current = videoId;
   }, []);
 
+  const setGazePhase = useCallback((phase: GazePhase | null) => {
+    phaseOverrideRef.current = phase;
+  }, []);
+
   const setGazeListener = useCallback((fn: ((data: GazeData) => void) | null) => {
     listenerRef.current = fn;
   }, []);
@@ -358,6 +365,7 @@ export function WebGazerProvider({ children }: { children: ReactNode }) {
     // Backstop: never carry logging into the next participant's session.
     loggingRef.current = false;
     videoIdRef.current = null;
+    phaseOverrideRef.current = null;
     listenerRef.current = null;
     headLatestRef.current = null;
     clearHead();
@@ -392,6 +400,7 @@ export function WebGazerProvider({ children }: { children: ReactNode }) {
         stopGazeLogging,
         flushGaze,
         setGazeVideoId,
+        setGazePhase,
       }}
     >
       {children}

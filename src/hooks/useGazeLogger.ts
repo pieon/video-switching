@@ -8,7 +8,7 @@ import { trackingService } from '@/services/trackingService';
 // past the browser's ~64KB keepalive body limit (which is silently dropped).
 const FLUSH_INTERVAL_MS = 5000;
 
-export type GazePhase = 'calibration' | 'training' | 'experiment';
+export type GazePhase = 'calibration' | 'validation' | 'training' | 'experiment';
 
 interface GazeSample {
   videoId: string;

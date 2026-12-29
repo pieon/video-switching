@@ -11,6 +11,7 @@ const analyticsRoutes = require('./routes/analyticsRoutes');
 const gazeRoutes = require('./routes/gazeRoutes');
 const phaseRoutes = require('./routes/phaseRoutes');
 const displayRoutes = require('./routes/displayRoutes');
+const calibrationRoutes = require('./routes/calibrationRoutes');
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -60,6 +61,7 @@ app.use('/api/analytics', analyticsRoutes);
 app.use('/api/gaze', gazeRoutes);
 app.use('/api/phases', phaseRoutes);
 app.use('/api/display', displayRoutes);
+app.use('/api/calibration', calibrationRoutes);
 
 // 404 handler
 app.use((req, res) => {

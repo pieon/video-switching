@@ -131,7 +131,7 @@ export default function ResearcherPage() {
   };
 
   const handleExportCSV = async (
-    type: 'events' | 'sessions' | 'participants' | 'phases' | 'display',
+    type: 'events' | 'sessions' | 'participants' | 'phases' | 'display' | 'calibration',
     participantId?: string
   ) => {
     try {
@@ -166,6 +166,7 @@ export default function ResearcherPage() {
       await handleExportCSV('sessions', participantId);
       await handleExportGaze(participantId);
       await handleExportCSV('display', participantId);
+      await handleExportCSV('calibration', participantId);
     } finally {
       setExportingId(null);
     }
@@ -362,6 +363,13 @@ export default function ResearcherPage() {
         >
           Export Display
         </Button>
+        <Button
+          onClick={() => handleExportCSV('calibration')}
+          size="medium"
+          style={{ background: '#00796b', color: 'white' }}
+        >
+          Export Calibration
+        </Button>
       </div>
 
       {loading ? (
@@ -529,6 +537,7 @@ export default function ResearcherPage() {
                         ['Sessions', () => handleExportCSV('sessions', p.participantId)],
                         ['Gaze', () => handleExportGaze(p.participantId)],
                         ['Display', () => handleExportCSV('display', p.participantId)],
+                        ['Calibration', () => handleExportCSV('calibration', p.participantId)],
                       ] as const).map(([label, onClick]) => (
                         <button
                           key={label}

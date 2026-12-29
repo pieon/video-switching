@@ -280,10 +280,84 @@ async function exportDataAsCSV(req, res) {
       res.setHeader('Content-Disposition', `attachment; filename=${filePrefix}display_export.csv`);
       res.send(csv);
 
+    } else if (type === 'calibration') {
+      // One row per bear (calibration) or star (validation) as shown, with its
+      // attempt's fields repeated on each row. shown/hidden *_epoch_ms use the
+      // same clock as the gaze export's client_time_epoch_ms.
+      const attempts = await prisma.calibrationAttempt.findMany({
+        where: participantId ? { user: { participantId } } : {},
+        include: {
+          user: { select: { participantId: true } },
+          targets: { orderBy: { order: 'asc' } },
+        },
+        orderBy: [{ userId: 'asc' }, { startedAt: 'asc' }],
+      });
+
+      const calibrationNumber = new Map(attempts.map((a) => [a.id, a.attemptNumber]));
+      const epoch = (d) => (d ? d.getTime() : null);
+      const flattenedData = attempts.flatMap((a) =>
+        a.targets.map((t) => ({
+          participant_id: a.user.participantId,
+          kind: a.kind,
+          attempt_number: a.attemptNumber,
+          calibration_attempt_number: a.calibrationAttemptId
+            ? calibrationNumber.get(a.calibrationAttemptId) ?? ''
+            : '',
+          attempt_started_at: toEastern(a.startedAt),
+          attempt_ended_at: toEastern(a.endedAt),
+          target_order: t.order,
+          target_label: t.label,
+          target_x: Math.round(t.x),
+          target_y: Math.round(t.y),
+          shown_at: toEastern(t.shownAt),
+          hidden_at: toEastern(t.hiddenAt),
+          shown_at_epoch_ms: epoch(t.shownAt),
+          hidden_at_epoch_ms: epoch(t.hiddenAt),
+          percent_in_roi: t.percentInROI,
+          offset_cm: t.offsetCm,
+          mean_dist_px: t.meanDistPx,
+          sample_count: t.sampleCount,
+          overall_percent: a.overallPercent,
+          passed: a.passed,
+          used_for_experiment: a.usedForExperiment,
+        }))
+      );
+
+      const parser = new Parser({
+        fields: [
+          'participant_id',
+          'kind',
+          'attempt_number',
+          'calibration_attempt_number',
+          'attempt_started_at',
+          'attempt_ended_at',
+          'target_order',
+          'target_label',
+          'target_x',
+          'target_y',
+          'shown_at',
+          'hidden_at',
+          'shown_at_epoch_ms',
+          'hidden_at_epoch_ms',
+          'percent_in_roi',
+          'offset_cm',
+          'mean_dist_px',
+          'sample_count',
+          'overall_percent',
+          'passed',
+          'used_for_experiment',
+        ],
+      });
+      const csv = parser.parse(flattenedData);
+
+      res.setHeader('Content-Type', 'text/csv');
+      res.setHeader('Content-Disposition', `attachment; filename=${filePrefix}calibration_export.csv`);
+      res.send(csv);
+
     } else {
       return res.status(400).json({
         success: false,
-        error: 'Invalid type. Must be one of: events, sessions, participants, phases, display',
+        error: 'Invalid type. Must be one of: events, sessions, participants, phases, display, calibration',
       });
     }
 

@@ -6,7 +6,7 @@ import { Card } from '@/components/ui';
 import { useAuth } from '@/context/AuthContext';
 import type { GazeData } from '@/context/WebGazerContext';
 import { useWebGazerContext } from '@/context/WebGazerContext';
-import { trackingService } from '@/services/trackingService';
+import { trackingService, CalibrationTargetLog } from '@/services/trackingService';
 import { readDisplay, saveCalibrationDisplay } from '@/utils/displayInfo';
 import { useControlActions } from '@/utils/controlChannel';
 
@@ -34,7 +34,7 @@ export default function CalibratePage() {
     setSelectedCameraId(localStorage.getItem(CAMERA_STORAGE_KEY) ?? '');
   }, []);
 
-  const { isReady, start, resume, pause, setGazeListener, clearCalibrationData, calibratePoint, setHeadHome, setVideoPreview, startGazeLogging } = useWebGazerContext();
+  const { isReady, start, resume, pause, setGazeListener, clearCalibrationData, calibratePoint, setHeadHome, setVideoPreview, startGazeLogging, setGazePhase } = useWebGazerContext();
 
   useEffect(() => {
     if (selectedCameraId === null) return;
@@ -77,6 +77,20 @@ export default function CalibratePage() {
     dingRef.current.currentTime = 0;
     dingRef.current.play().catch(() => {});
   };
+
+  // Attempt log (see trackingService.logCalibrationAttempt). Times are epoch ms,
+  // the same clock as gaze client_time. The ids link a validation to the
+  // calibration it checked and mark the pair the experiment went on with.
+  const calibrationStartRef = useRef(0);
+  const bearLogRef = useRef<CalibrationTargetLog[]>([]);
+  const calibrationIdRef = useRef<string | null>(null);
+  const validationIdRef = useRef<string | null>(null);
+  const markCalibrationUsed = () => {
+    const ids = [calibrationIdRef.current, validationIdRef.current].filter((id): id is string => !!id);
+    if (ids.length) trackingService.markCalibrationUsed(ids);
+  };
+  // Never leave the 'validation' gaze label on after this page.
+  useEffect(() => () => setGazePhase(null), [setGazePhase]);
 
   // Each click on the active point is one sample. 5 × 9 = 45 must stay ≤
   // WebGazer's fixed 50-sample click buffer (dataWindow=50), or the earliest
@@ -164,6 +178,11 @@ export default function CalibratePage() {
     // Gaze is logged from here on, continuously, until logout.
     startGazeLogging();
 
+    calibrationStartRef.current = Date.now();
+    bearLogRef.current = [];
+    calibrationIdRef.current = null;
+    validationIdRef.current = null;
+
     const indices = Array.from({ length: CALIBRATION_POINTS.length }, (_, i) => i);
     const shuffled = indices.sort(() => Math.random() - 0.5);
 
@@ -191,6 +210,16 @@ export default function CalibratePage() {
       setShowAccuracyConfirm(true);
       // The model is only valid for this head position; /control tracks drift from it.
       setHeadHome();
+      trackingService
+        .logCalibrationAttempt({
+          kind: 'calibration',
+          startedAt: calibrationStartRef.current,
+          endedAt: Date.now(),
+          targets: bearLogRef.current,
+        })
+        .then((logged) => {
+          calibrationIdRef.current = logged?.id ?? null;
+        });
     }
   };
 
@@ -204,12 +233,24 @@ export default function CalibratePage() {
       return;
     }
     setClickCount(0);
+    // The last click hides this bear.
+    const bear = bearLogRef.current[bearLogRef.current.length - 1];
+    if (bear) bear.hiddenAt = Date.now();
     advanceToNextPoint();
   };
 
-  // Chime each time a new calibration point appears.
+  // Chime and log each time a new calibration point appears.
   useEffect(() => {
-    if (isCalibrating && currentPointIndex !== null) playDing();
+    if (!isCalibrating || currentPointIndex === null) return;
+    playDing();
+    const point = CALIBRATION_POINTS[currentPointIndex];
+    bearLogRef.current.push({
+      label: `bear ${point.id}`,
+      x: (point.x / 100) * window.innerWidth,
+      y: (point.y / 100) * window.innerHeight,
+      shownAt: Date.now(),
+      hiddenAt: Date.now(),
+    });
   }, [isCalibrating, currentPointIndex]);
 
   // Single gaze listener active while calibrating or measuring: it buffers
@@ -238,6 +279,10 @@ export default function CalibratePage() {
   const runValidation = async () => {
     const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
     setIsMeasuringAccuracy(true);
+    // Gaze logged during the stars is labelled 'validation', not 'calibration'.
+    setGazePhase('validation');
+    const startedAt = Date.now();
+    const starLog: CalibrationTargetLog[] = [];
 
     const targets = getValidationPoints();
     const results: { label: string; percentInROI: number; offsetCm: number; meanDistPx: number }[] = [];
@@ -250,6 +295,7 @@ export default function CalibratePage() {
       }
 
       setValidationDot({ x: target.x, y: target.y });
+      const shownAt = Date.now();
       gazeCollectionRef.current = [];
 
       // Chime as each validation target (star) appears.
@@ -266,6 +312,18 @@ export default function CalibratePage() {
       const offsetCm = Math.round((calculateOffsetPx(samples, target) / DPI) * 2.54);
       const meanDistPx = Math.round(calculateMeanDistancePx(samples, target));
       results.push({ label: target.label, percentInROI, offsetCm, meanDistPx });
+      // The star is hidden right after this (no await before the next hide).
+      starLog.push({
+        label: target.label,
+        x: target.x,
+        y: target.y,
+        shownAt,
+        hiddenAt: Date.now(),
+        percentInROI,
+        offsetCm,
+        meanDistPx,
+        sampleCount: samples.length,
+      });
       console.log('[Validation]', target.label, {
         target: { x: Math.round(target.x), y: Math.round(target.y) },
         samples: samples.length,
@@ -276,6 +334,7 @@ export default function CalibratePage() {
     }
 
     setValidationDot(null);
+    setGazePhase(null);
     setValidationResults(results);
 
     // Overall = the weakest region (both must be good to pass).
@@ -284,8 +343,20 @@ export default function CalibratePage() {
     setIsMeasuringAccuracy(false);
     setIsComplete(true);
 
+    const logged = await trackingService.logCalibrationAttempt({
+      kind: 'validation',
+      calibrationAttemptId: calibrationIdRef.current,
+      startedAt,
+      endedAt: Date.now(),
+      overallPercent: overall,
+      passed: overall >= PASS_THRESHOLD,
+      targets: starLog,
+    });
+    validationIdRef.current = logged?.id ?? null;
+
     if (overall >= PASS_THRESHOLD) {
       await sleep(2000);
+      markCalibrationUsed();
       router.push('/admin');
     }
   };
@@ -306,6 +377,7 @@ export default function CalibratePage() {
   };
 
   const handleAcceptCalibration = () => {
+    markCalibrationUsed();
     router.push('/admin');
   };
 

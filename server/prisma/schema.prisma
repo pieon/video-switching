@@ -25,8 +25,53 @@ model User {
   gazeSamples   GazeSample[]
   phaseLogs     PhaseLog[]
   displaySnapshots DisplaySnapshot[]
+  calibrationAttempts CalibrationAttempt[]
 
   @@map("users")
+}
+
+// One finished run of the nine-bear calibration or the two-star accuracy check
+// (validation). All times are the participant machine's clock, the same clock
+// as GazeSample.clientTime, so a target's shownAt..hiddenAt selects its gaze.
+// Valid values for kind: "calibration" | "validation"
+model CalibrationAttempt {
+  id                   String   @id @default(uuid())
+  userId               String
+  user                 User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind                 String
+  attemptNumber        Int      // 1, 2, … per participant per kind
+  // Validation rows: the calibration attempt this check tested.
+  calibrationAttemptId String?
+  startedAt            DateTime
+  endedAt              DateTime
+  overallPercent       Int?     // validation only: the lower of the two stars
+  passed               Boolean? // validation only
+  // The calibration (and its accuracy check) the experiment went on with.
+  usedForExperiment    Boolean  @default(false)
+  createdAt            DateTime @default(now())
+  targets              CalibrationTarget[]
+
+  @@map("calibration_attempts")
+}
+
+// One bear (calibration) or star (validation) as shown, in presentation order.
+model CalibrationTarget {
+  id           String   @id @default(uuid())
+  attemptId    String
+  attempt      CalibrationAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  order        Int      // 1-based presentation order
+  label        String   // "bear 3" | "Main video" | "Suggested video"
+  x            Float    // target centre, viewport CSS px
+  y            Float
+  shownAt      DateTime
+  hiddenAt     DateTime
+  // Stars only.
+  percentInROI Int?
+  offsetCm     Int?
+  meanDistPx   Int?
+  sampleCount  Int?
+
+  @@map("calibration_targets")
 }
 
 // Start/end of each stage of the study: the EEG baseline video, training, and
@@ -75,7 +120,8 @@ model GazeSample {
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   videoId   String   @default("") // video being watched, "" if none
-  // Which stage produced the sample: "calibration" | "training" | "experiment".
+  // Which stage produced the sample: "calibration" (bears) | "validation"
+  // (accuracy-check stars) | "training" | "experiment".
   // Rows logged before this column existed all came from the player.
   phase     String   @default("experiment")
   x         Float

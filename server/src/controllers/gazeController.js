@@ -2,7 +2,7 @@ const { prisma } = require('../config/database');
 const { Parser } = require('json2csv');
 const { toEastern } = require('../utils/datetime');
 
-const VALID_PHASES = ['calibration', 'training', 'experiment'];
+const VALID_PHASES = ['calibration', 'validation', 'training', 'experiment'];
 
 /**
  * Store a batch of raw gaze samples for the authenticated user.

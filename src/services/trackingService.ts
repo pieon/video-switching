@@ -14,6 +14,29 @@ export interface TrackingEvent {
   timestamp?: string;
 }
 
+// One bear or star as shown. Times are epoch ms; stats are for stars only.
+export interface CalibrationTargetLog {
+  label: string;
+  x: number;
+  y: number;
+  shownAt: number;
+  hiddenAt: number;
+  percentInROI?: number;
+  offsetCm?: number;
+  meanDistPx?: number;
+  sampleCount?: number;
+}
+
+export interface CalibrationAttemptLog {
+  kind: 'calibration' | 'validation';
+  calibrationAttemptId?: string | null;
+  startedAt: number;
+  endedAt: number;
+  overallPercent?: number;
+  passed?: boolean;
+  targets: CalibrationTargetLog[];
+}
+
 class TrackingService {
   private token: string | null = null;
   private eventQueue: TrackingEvent[] = [];
@@ -203,6 +226,47 @@ class TrackingService {
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
     } catch (err) {
       console.error('[trackingService] logDisplay failed', err);
+    }
+  }
+
+  /**
+   * Store one finished calibration (bears) or validation (stars) attempt.
+   * Times are epoch ms on this machine's clock. Returns null on failure —
+   * calibration logging must not block the study.
+   */
+  async logCalibrationAttempt(attempt: CalibrationAttemptLog): Promise<{ id: string; attemptNumber: number } | null> {
+    try {
+      const response = await fetch(`${API_URL}/calibration`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${this.token}`,
+        },
+        body: JSON.stringify(attempt),
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json();
+      return data.data;
+    } catch (err) {
+      console.error('[trackingService] logCalibrationAttempt failed', err);
+      return null;
+    }
+  }
+
+  /** Flag the calibration (and its accuracy check) the experiment went on with. */
+  async markCalibrationUsed(ids: string[]): Promise<void> {
+    try {
+      const response = await fetch(`${API_URL}/calibration/used`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${this.token}`,
+        },
+        body: JSON.stringify({ ids }),
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    } catch (err) {
+      console.error('[trackingService] markCalibrationUsed failed', err);
     }
   }
 
